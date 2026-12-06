@@ -155,17 +155,22 @@ ARTIFACT_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
 DELEGATE_TOOLS = {
     "Agent", "Task", "SendMessage",                                  # Claude Code
     "spawn_agent", "wait_agent", "list_agents", "followup_task",     # Codex
+    "invoke_subagent",                                               # Antigravity
 }
 
 HUMAN, AUTOMATION, SUBAGENT = "human", "automation", "subagent"
 
 # Antigravity 對話庫裡，step_type=15 出現的工具名（2026-09 本機實測）。
+# 2026-12 起部分工具改名（view_file→read_file、write_to_file→write_file、
+# replace_file_content→edit_file、browser_subagent→invoke_subagent 等），新舊名都要認。
 # 排除 media_* / call_* 這種一次一號的雜訊。
 AGY_TOOLS = {
     "run_command", "view_file", "replace_file_content", "grep_search",
     "find_by_name", "write_to_file", "call_mcp_tool", "list_dir",
     "manage_task", "search_web", "task_notification", "read_resource",
     "browser_subagent", "generate_image",
+    "read_file", "write_file", "edit_file", "invoke_subagent",
+    "webview_browser", "send_message", "update_focus", "update_steps",
 }
 
 EFFORT_NOTE = (
@@ -493,12 +498,24 @@ def classify_claude(entrypoint, sidechain, human_marked):
     return HUMAN
 
 
+def claude_code_paths(root):
+    """主對話在 projects/<專案>/*.jsonl；子代理另存在 subagents/ 底下，
+    依版本可能是 <專案>/subagents/、<專案>/<session>/subagents/，
+    或 <session>/subagents/workflows/<wf>/，所以遞迴找。"""
+    base = os.path.join(root, "projects")
+    main = glob.glob(os.path.join(base, "*", "*.jsonl"))
+    subs = glob.glob(os.path.join(base, "*", "**", "subagents", "**", "*.jsonl"), recursive=True)
+    return sorted(set(main)), sorted(set(subs))
+
+
 def load_claude_code(root, since, until):
     sessions = []
-    for path in glob.glob(os.path.join(root, "projects", "*", "*.jsonl")):
+    main_paths, sub_paths = claude_code_paths(root)
+    sub_set = set(sub_paths)
+    for path in main_paths + sub_paths:
         sid = os.path.splitext(os.path.basename(path))[0]
         sess = Session(sid, "claude-code", path)
-        entrypoint, sidechain, hit = None, False, False
+        entrypoint, sidechain, hit = None, path in sub_set, False
         for d in iter_jsonl(path):
             typ = d.get("type")
             if d.get("entrypoint") and not entrypoint:
@@ -589,13 +606,14 @@ def classify_codex(meta):
     src = meta.get("source")
     if isinstance(src, dict) and "subagent" in src:
         return SUBAGENT
-    if thread == "user":
-        return HUMAN
     orig = str(meta.get("originator") or "").lower()
-    if orig in CODEX_HUMAN_ORIGINATORS:
-        return HUMAN
+    # 新版 codex exec 的 thread_source 也是 user，exec／sdk 必須先判。
     if "exec" in orig or "sdk" in orig or src == "exec":
         return AUTOMATION
+    if thread == "user":
+        return HUMAN
+    if orig in CODEX_HUMAN_ORIGINATORS:
+        return HUMAN
     return HUMAN
 
 

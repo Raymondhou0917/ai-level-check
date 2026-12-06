@@ -1,6 +1,6 @@
 # 紀錄從哪裡來
 
-以下路徑與欄位都是在 macOS 上實際掃過驗證的（2026-09）。
+以下路徑與欄位都是在 macOS 上實際掃過驗證的（2026-09，2026-12 補驗格式變動）。
 各家版本會變，跑出來的數字不對勁時，先回來確認欄位還在不在。
 
 ---
@@ -9,7 +9,7 @@
 
 | 工具 | 紀錄位置 | 狀態 |
 | :-- | :-- | :-- |
-| Claude Code（含 Desktop、CLI、Agent SDK） | `~/.claude/projects/<專案>/<session>.jsonl` | ✅ 已支援 |
+| Claude Code（含 Desktop、CLI、Agent SDK） | `~/.claude/projects/<專案>/<session>.jsonl`；子代理在 `…/subagents/**/*.jsonl` | ✅ 已支援 |
 | Codex（Desktop、CLI、exec） | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` | ✅ 已支援 |
 | Codex 封存 | `~/.codex/archived_sessions/…` | ✅ 已支援 |
 | Antigravity（桌面 ＋ CLI） | `~/.gemini/antigravity/conversations/*.db`、`~/.gemini/antigravity-cli/conversations/*.db` | ✅ 已支援（有裝才掃） |
@@ -25,6 +25,17 @@
 ## Claude Code
 
 每一則對話一個 `.jsonl`，一行一筆事件。
+
+子代理（subagent）的對話**不在主檔裡**，另外存在 `subagents/` 目錄底下。
+2026-12 本機實測同時有三種位置，`collect.py` 會遞迴掃 `<專案>/**/subagents/**/*.jsonl`：
+
+| 位置 | 說明 |
+| :-- | :-- |
+| `<專案>/subagents/agent-*.jsonl` | 舊版 |
+| `<專案>/<session>/subagents/agent-*.jsonl` | 新版，跟著主對話的 session 目錄 |
+| `<專案>/<session>/subagents/workflows/<wf>/agent-*.jsonl` | workflow 派出的子代理 |
+
+只掃第一層會漏掉全部子代理，子代理數字會變成 0。放在 `subagents/` 底下的檔案一律標 subagent。
 
 ### 關鍵欄位
 
@@ -62,7 +73,7 @@
 所以 `collect.py` 的分類規則是：
 
 ```
-isSidechain          → subagent
+isSidechain，或檔案在 subagents/ 底下 → subagent
 origin.kind == human → human
 entrypoint 含 sdk / headless / print / action → automation
 其餘                  → human
@@ -98,7 +109,7 @@ Claude Code 會把 `<system-reminder>`、hook 輸出、CLAUDE.md 注入，
 
 ### `session_meta` 裡的分流依據
 
-實測分布：
+實測分布（2026-09）：
 
 | 欄位 | 值 | 數量 |
 | :-- | :-- | --: |
@@ -110,13 +121,17 @@ Claude Code 會把 `<system-reminder>`、hook 輸出、CLAUDE.md 注入，
 | | `user` | 222 |
 | | `subagent` | 95 |
 
-分類規則：
+2026-12 起新版 `codex exec` 的 session_meta 是 `originator: codex_exec`、`source: exec`，
+但 `thread_source` 也是 `user`。所以 exec／sdk 必須排在 `thread_source == user` 前面，
+否則非互動執行會被算成本人操作。
+
+分類規則（由上往下，先命中先算）：
 
 ```
 thread_source == subagent，或 source 含 subagent → subagent
+originator 含 exec / sdk，或 source == exec       → automation
 thread_source == user                            → human
 originator ∈ {Codex Desktop, codex_work_desktop, codex_cli_rs, codex-tui, …} → human
-originator 含 exec / sdk，或 source == exec       → automation
 ```
 
 ### 寫檔怎麼抓
@@ -152,6 +167,13 @@ Codex 不用 Write／Edit 工具，走 `apply_patch`，檔名寫在指令內容�
 | 註解標題 | `annotations/<uuid>.pbtxt` 的 `title:"…"` | 案例名稱 |
 
 同一窗口實測：桌面 118 則、CLI 196 則進入證據包；`parent_references` 有列的標成 subagent。
+
+### 2026-12 格式變動
+
+| 項目 | 變化 | `collect.py` 的處理 |
+| :-- | :-- | :-- |
+| 工具名 | 改成 `read_file`、`write_file`、`edit_file`、`invoke_subagent`，另有 `webview_browser`、`send_message`、`update_focus`、`update_steps` | 新舊名都認；`invoke_subagent` 算進委派工具 |
+| `step_type` 132 | 內容和 15 重複（本機 300 個對話：15 有 3008 個 call id，132 的 3007 個全部和 15 重疊） | 只算 15，不算 132，避免同一件事算兩次 |
 
 Token 用量不在這份 sqlite 裡，報告只列 Claude／Codex 讀得到的**模型輸出** token，並註明 Antigravity 掃不到。
 

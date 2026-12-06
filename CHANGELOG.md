@@ -12,6 +12,7 @@
 
 ### 修正
 
+- **2026-12 紀錄格式變動造成計數錯誤。** ① 新版 `codex exec` 的 `thread_source` 也是 `user`，被算成本人操作，現在 exec／sdk 先判為 automation；② Claude Code 子代理對話改存在 `subagents/` 目錄底下，`collect.py` 只掃第一層會讓子代理變成 0，現在遞迴掃描並一律標 subagent；③ Antigravity 工具改名（`read_file`、`write_file`、`edit_file`、`invoke_subagent` 等），新舊名都認，`step_type` 132 與 15 重複不重算。`references/log-sources.md` 同步更新。感謝 [icestone0128](https://github.com/icestone0128) 的 #6。
 - **Claude Code 的續接摘要與 Skill prompt 被算成本人發言。** context 用盡後注入的 `This session is being continued from a previous conversation…`、Skill 載入時帶進來的 prompt 本體、排程喚醒與圖片說明，都以 user 身分寫進 transcript，會混進 `cases.md` 的「修正時說了什麼」與 `correction_turns`。`collect.py` 現在略過帶 `isCompactSummary`／`isMeta` 旗標的 user turn，舊版沒有旗標時以開頭字串備援。對話則數不變，本人發言數與修正訊號會下降。感謝 [dindins](https://github.com/dindins) 的 #4。
 - **報告骨架的總覽三欄變成直排。** `report-skeleton.html` 用了 `.lede`、`.glance`、`.do`、`.bento-axes .k` 卻沒定義樣式；從 `docs/assets/report.css` 同步回來（含 800px 以下改直排與列印不斷頁），並註明量表的 `class="on"` 要移到實際等級。同樣來自 #4。
 
